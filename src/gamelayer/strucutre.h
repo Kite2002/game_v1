@@ -1,10 +1,12 @@
 #pragma once
 
 #include <block.h>
+#include <gamemap.h>
+#include <raylib.h>
 
 #include <vector>
 
-struct Strucutre {
+struct Structure {
   /* data */
   int w = 0;
   int h = 0;
@@ -14,4 +16,7 @@ struct Strucutre {
 
   Block& getBlockUnsafe(int x, int y);
   Block* getBloackSafe(int x, int y);
+
+  void copyFromMap(GameMap& map, Vector2 start, Vector2 end);
+  void pasteIntoMap(GameMap& map, Vector2 start);
 };

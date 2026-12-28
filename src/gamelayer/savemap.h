@@ -6,5 +6,5 @@
 
 bool saveBlockDataToFile(std::vector<Block> blocks, int w, int h,
                          const char* fileName);
-bool loadBlockDataFromFile(std::vector<Block>& block, int& w, int& h,
+bool loadBlockDatafromFile(std::vector<Block>& block, int& w, int& h,
                            const char* fileName);

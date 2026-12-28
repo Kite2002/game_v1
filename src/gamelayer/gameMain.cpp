@@ -13,6 +13,8 @@
 #include "gameMap.h"
 #include "helpers.h"
 #include "randomStuff.h"
+#include "savemap.h"
+#include "strucutre.h"
 #include "worldGen.h"
 
 struct GameData {
@@ -21,12 +23,16 @@ struct GameData {
 
   GameMap gameMap;
   GameMap backGroundMap;
+  Structure copyStruct;
 
-  int selectedBlock = 0;
+  int selectedBlock = Block::dirt;
   float cameraSpeed = 9.f;
-  bool showImgui = false;
+  Camera2D camera = {};
 
-  Camera2D camera;
+  bool showImgui = false;
+  Vector2 selectionStart = {};
+  Vector2 selectionEnd = {};
+  char saveName[100] = {};
 } gameData;
 
 TextureManager textureManager;
@@ -40,23 +46,7 @@ bool initGame() {
   assetManager.loadAll();
 
   generateWorld(gameData.gameMap, 1234);
-
-  printf("tilesPerRow = %d\n", assetManager.texturesWithWalls.width / 32);
-  printf("tilesPerCol = %d\n", assetManager.texturesWithWalls.height / 32);
-  // for (int y = 0; y < gameData.gameMap.h; y++)
-  //   for (int x = 0; x < gameData.gameMap.w; x++) {
-  //     float s = (std::sin(x) + 1.f) / 2.f;
-  //     float s2 = (std::sin(x * 0.5) + 1.f) / 2.f;
-
-  //     if (gameData.gameMap.h - (gameData.gameMap.h * 0.3 * s) -
-  //             gameData.gameMap.h * 0.5 - (gameData.gameMap.h * 0.2 * s2)
-
-  //         < y) {
-  //       gameData.gameMap.getBlockUnsafe(x, y).type = Block::woodPlank;
-  //     } else {
-  //       gameData.gameMap.getBlockUnsafe(x, y).type = Block::bonePlatform;
-  //     }
-  //   }
+  gameData.backGroundMap.create(gameData.gameMap.w, gameData.gameMap.h);
 
   gameData.camera.target = {100, 100};
   gameData.camera.rotation = 0.0f;
@@ -79,15 +69,18 @@ bool updateGame() {
   BeginMode2D(gameData.camera);
 
 #pragma region keycontrols
-  if (IsKeyDown(KEY_A))
-    gameData.camera.target.x -= gameData.cameraSpeed * deltaTime;
-  if (IsKeyDown(KEY_D))
-    gameData.camera.target.x += gameData.cameraSpeed * deltaTime;
-  if (IsKeyDown(KEY_W))
-    gameData.camera.target.y -= gameData.cameraSpeed * deltaTime;
-  if (IsKeyDown(KEY_S))
-    gameData.camera.target.y += gameData.cameraSpeed * deltaTime;
+  if (!gameData.showImgui) {
+    if (IsKeyDown(KEY_A))
+      gameData.camera.target.x -= gameData.cameraSpeed * deltaTime;
+    if (IsKeyDown(KEY_D))
+      gameData.camera.target.x += gameData.cameraSpeed * deltaTime;
+    if (IsKeyDown(KEY_W))
+      gameData.camera.target.y -= gameData.cameraSpeed * deltaTime;
+    if (IsKeyDown(KEY_S))
+      gameData.camera.target.y += gameData.cameraSpeed * deltaTime;
+  }
   if (IsKeyReleased(KEY_F11)) gameData.showImgui = !gameData.showImgui;
+
 #pragma endregion
 
   Vector2 worldPos = GetScreenToWorld2D(GetMousePosition(), gameData.camera);
@@ -95,34 +88,35 @@ bool updateGame() {
   int blockY = (int)floor(worldPos.y);
 
 #pragma region MouseControls
+  if (!gameData.showImgui) {
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+      auto b = gameData.gameMap.getBloackSafe(blockX, blockY);
 
-  if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && !gameData.showImgui) {
-    auto b = gameData.gameMap.getBloackSafe(blockX, blockY);
-
-    if (b && b->type != 0) {
-      *b = {};
-    } else {
-      auto bg = gameData.backGroundMap.getBloackSafe(blockX, blockY);
-      if (bg) {
-        *bg = {};
+      if (b && b->type != 0) {
+        *b = {};
+      } else {
+        auto bg = gameData.backGroundMap.getBloackSafe(blockX, blockY);
+        if (bg) {
+          *bg = {};
+        }
       }
     }
-  }
 
-  if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) && !gameData.showImgui) {
-    if (gameData.selectedBlock >= Block::dirtWall) {
-      auto bg = gameData.backGroundMap.getBloackSafe(blockX, blockY);
-      if (bg) {
-        // Ensure we cast to the actual type of the field to avoid
-        // invalid static_cast from int to Block (enum class or typedef)
-        bg->type = static_cast<decltype(bg->type)>(gameData.selectedBlock);
-      }
-    } else {
-      auto b = gameData.gameMap.getBloackSafe(blockX, blockY);
-      if (b) {
-        // Ensure we cast to the actual type of the field to avoid
-        // invalid static_cast from int to Block (enum class or typedef)
-        b->type = static_cast<decltype(b->type)>(gameData.selectedBlock);
+    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+      if (gameData.selectedBlock >= Block::dirtWall) {
+        auto bg = gameData.backGroundMap.getBloackSafe(blockX, blockY);
+        if (bg) {
+          // Ensure we cast to the actual type of the field to avoid
+          // invalid static_cast from int to Block (enum class or typedef)
+          bg->type = static_cast<decltype(bg->type)>(gameData.selectedBlock);
+        }
+      } else {
+        auto b = gameData.gameMap.getBloackSafe(blockX, blockY);
+        if (b) {
+          // Ensure we cast to the actual type of the field to avoid
+          // invalid static_cast from int to Block (enum class or typedef)
+          b->type = static_cast<decltype(b->type)>(gameData.selectedBlock);
+        }
       }
     }
   }
@@ -145,23 +139,23 @@ bool updateGame() {
   endYView = Clamp(endYView, 0, gameData.gameMap.h - 1);
 
 #pragma region bg_rendering
-  // for (int y = startYView; y < endYView; y++) {
-  //   for (int x = startXView; x < endXView; x++) {
-  //     auto& b = gameData.backGroundMap.getBlockUnsafe(x, y);
+  for (int y = startYView; y < endYView; y++) {
+    for (int x = startXView; x < endXView; x++) {
+      auto& b = gameData.backGroundMap.getBlockUnsafe(x, y);
 
-  //     if (b.type != Block::air && b.type >= Block::dirtWall) {
-  //       float size = 1;
-  //       float posx = x * size;
-  //       float posy = y * size;
-  //       std::ranlux24_base prng(posx * posy);
-  //       int atlasY = getRandomInt(prng, 0, 3);
-  //       printf("%d\n", atlasY);
-  //       DrawTexturePro(assetManager.texturesWithWalls,
-  //                      getTextureAtlas(b.type, atlasY, 32, 32),
-  //                      {posx, posy, size, size}, {0, 0}, 0.0f, WHITE);
-  //     }
-  //   }
-  // }
+      if (b.type != Block::air && b.type >= Block::dirtWall) {
+        float size = 1;
+        float posx = x * size;
+        float posy = y * size;
+        std::ranlux24_base prng(posx * posy);
+        int atlasY = getRandomInt(prng, 0, 3);
+        printf("%d\n", atlasY);
+        DrawTexturePro(assetManager.texturesWithWalls,
+                       getTextureAtlas(b.type, atlasY, 32, 32),
+                       {posx, posy, size, size}, {0, 0}, 0.0f, WHITE);
+      }
+    }
+  }
   DrawRectangle(gameData.camera.target.x, gameData.camera.target.y, 1, 1, RED);
 
 #pragma endregion
@@ -235,10 +229,25 @@ bool updateGame() {
     }
   }
   DrawRectangle(gameData.camera.target.x, gameData.camera.target.y, 1, 1, RED);
+  // Draw Selcted Block
   DrawTexturePro(assetManager.texturesWithWalls,
                  getTextureAtlas(gameData.selectedBlock, 0, 32, 32),
                  {(float)blockX, (float)blockY, 1, 1}, {0, 0}, 0.0f,
                  gameData.gameMap.getBloackSafe(blockX, blockY) ? WHITE : RED);
+
+  // Draw Selection
+  if (gameData.showImgui) {
+    Rectangle rec;
+    rec.x = gameData.selectionStart.x;
+    rec.y = gameData.selectionStart.y;
+    rec.width = gameData.selectionEnd.x - gameData.selectionStart.x;
+    rec.height = gameData.selectionEnd.y - gameData.selectionStart.y;
+
+    rec.width++;
+    rec.height++;
+
+    DrawRectangleLinesEx(rec, 0.1, {20, 101, 250, 145});
+  }
   EndMode2D();
 #pragma endregion
 
@@ -250,6 +259,27 @@ bool updateGame() {
   EndMode2D();
 
 #pragma region imgui
+
+  if (gameData.showImgui) {
+    if (IsKeyPressed(KEY_ONE)) {
+      gameData.selectionStart = Vector2{(float)blockX, (float)blockY};
+    }
+    if (IsKeyPressed(KEY_TWO)) {
+      gameData.selectionEnd = Vector2{(float)blockX, (float)blockY};
+    }
+
+    if (IsKeyPressed(KEY_THREE)) {
+      gameData.copyStruct.pasteIntoMap(gameData.gameMap,
+                                       Vector2{(float)blockX, (float)blockY});
+    }
+
+    if (gameData.selectionStart.x > gameData.selectionEnd.x) {
+      std::swap(gameData.selectionStart.x, gameData.selectionEnd.x);
+    }
+    if (gameData.selectionStart.y > gameData.selectionEnd.y) {
+      std::swap(gameData.selectionStart.y, gameData.selectionEnd.y);
+    }
+  }
   if (gameData.showImgui) {
     float pickerWidth =
         Clamp(GetScreenWidth() * 0.30f, 220.0f, GetScreenWidth() * 0.5f);
@@ -289,6 +319,30 @@ bool updateGame() {
     ImGui::SliderFloat("Camera speed", &gameData.cameraSpeed, 1.f, 100.f);
     ImGui::SliderFloat("Camera Zoom", &gameData.camera.zoom, 1.f, 100.f);
 
+    if (ImGui::Button("Copy")) {
+      gameData.copyStruct.copyFromMap(gameData.gameMap, gameData.selectionStart,
+                                      gameData.selectionEnd);
+    }
+
+    ImGui::InputText("File Name", gameData.saveName, sizeof(gameData.saveName));
+
+    if (ImGui::Button("Save to file")) {
+      std::string path = RESOURCES_PATH "structures/";
+      path += gameData.saveName;
+      path += ".bin";
+
+      saveBlockDataToFile(gameData.copyStruct.mapData, gameData.copyStruct.w,
+                          gameData.copyStruct.h, path.c_str());
+    }
+
+    if (ImGui::Button("Load From file")) {
+      std::string path = RESOURCES_PATH "structures/";
+      path += gameData.saveName;
+      path += ".bin";
+
+      loadBlockDatafromFile(gameData.copyStruct.mapData, gameData.copyStruct.w,
+                            gameData.copyStruct.h, path.c_str());
+    }
     ImGui::End();
   }
 
