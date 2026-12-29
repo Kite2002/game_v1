@@ -6,7 +6,7 @@ struct BlockSaveRepresentation1 {
   std::uint16_t type = 0;
 
   Block toBlock() {
-    Block b = b;
+    Block b;
     b.type = type;
     return b;
   }
@@ -83,16 +83,13 @@ bool loadBlockDatafromFile(std::vector<Block>& blocks, int& w, int& h,
   }  // Probably corrupt data
 
   // Read block data
+  size_t blockCount = w * h;
+  blocks.resize(blockCount);
 
   switch (readVersion) {
-    case 1:
-      /* code */
-      size_t blockCount = w * h;
-
-      blocks.resize(blockCount);
-
+    case 1: {
       for (int i = 0; i < blockCount; i++) {
-        BlockSaveRepresentation1 read;
+        BlockSaveRepresentation1 read{};
         f.read((char*)&read, sizeof(read));
         if (!f) {
           blocks.clear();
@@ -101,8 +98,10 @@ bool loadBlockDatafromFile(std::vector<Block>& blocks, int& w, int& h,
           f.close();
           return false;
         }
+        blocks[i] = read.toBlock();
       }
       break;
+    }
 
     default: {
       w = 0;
