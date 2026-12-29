@@ -2,6 +2,24 @@
 
 #include <asserts.h>
 
+struct BlockSaveRepresentation1 {
+  std::uint16_t type = 0;
+
+  Block toBlock() {
+    Block b = b;
+    b.type = type;
+    return b;
+  }
+};
+
+const int VERSION = 1;
+
+BlockSaveRepresentation1 toBlockRepresentation(Block b) {
+  BlockSaveRepresentation1 rez;
+  rez.type = b.type;
+  return rez;
+}
+
 bool saveBlockDataToFile(std::vector<Block> blocks, int w, int h,
                          const char* filename) {
   std::ofstream f(filename, std::ios::binary);
@@ -20,10 +38,14 @@ bool saveBlockDataToFile(std::vector<Block> blocks, int w, int h,
     return false;
   }
 
+  f.write((const char*)&VERSION, sizeof(VERSION));
   f.write((const char*)&w, sizeof(w));
   f.write((const char*)&h, sizeof(h));
 
-  f.write((const char*)blocks.data(), sizeof(Block) * blocks.size());
+  for (int i = 0; i < blocks.size(); i++) {
+    auto b = toBlockRepresentation(blocks[i]);
+    f.write((const char*)&b, sizeof(b));
+  }
 
   f.close();
   return true;
@@ -40,7 +62,9 @@ bool loadBlockDatafromFile(std::vector<Block>& blocks, int& w, int& h,
     return false;
   }
 
+  int readVersion = 0;
   // read dimensaions
+  f.read((char*)&readVersion, sizeof(readVersion));
   f.read((char*)&w, sizeof(w));
   f.read((char*)&h, sizeof((h)));
 
@@ -60,18 +84,33 @@ bool loadBlockDatafromFile(std::vector<Block>& blocks, int& w, int& h,
 
   // Read block data
 
-  size_t blockCount = w * h;
+  switch (readVersion) {
+    case 1:
+      /* code */
+      size_t blockCount = w * h;
 
-  blocks.resize(blockCount);
+      blocks.resize(blockCount);
 
-  f.read((char*)blocks.data(), sizeof(Block) * blockCount);
+      for (int i = 0; i < blockCount; i++) {
+        BlockSaveRepresentation1 read;
+        f.read((char*)&read, sizeof(read));
+        if (!f) {
+          blocks.clear();
+          w = 0;
+          h = 0;
+          f.close();
+          return false;
+        }
+      }
+      break;
 
-  if (!f) {
-    blocks.clear();
-    w = 0;
-    h = 0;
-    f.close();
-    return false;
+    default: {
+      w = 0;
+      h = 0;
+      f.close();
+      f.close();
+      return false;
+    }
   }
 
   for (int i = 0; i < blocks.size(); i++) {
